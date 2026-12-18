@@ -1,0 +1,4 @@
+# Original >100MB video kept locally for USB; web-optimized video-web.mp4 is committed
+media/video.mp4
+.DS_Store
+Thumbs.db

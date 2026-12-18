@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hà Trang &amp; Lê Huy — Wedding Slideshow Player</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 100%; height: 100%; overflow: hidden;
+        background: #000; color: #f6f2ec;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        user-select: none;
+      }
+      body.idle { cursor: none; }
+
+      #stage {
+        position: fixed; inset: 0;
+        width: 100vw; height: 100vh;
+        object-fit: contain;
+        background: #000;
+      }
+
+      /* Welcome Start Screen */
+      #start-screen {
+        position: fixed; inset: 0; z-index: 30;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: radial-gradient(circle at center, rgba(28, 24, 20, 0.84) 0%, rgba(10, 9, 8, 0.96) 100%);
+        backdrop-filter: blur(12px);
+        transition: opacity 0.5s ease, visibility 0.5s ease;
+        padding: 32px;
+      }
+      #start-screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+      .start-card {
+        max-width: 660px; width: 100%;
+        background: rgba(255, 252, 247, 0.06);
+        border: 1px solid rgba(255, 245, 232, 0.16);
+        border-radius: 24px;
+        padding: 34px 32px;
+        text-align: center;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+      }
+      .couple-title {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 38px; font-weight: 400; letter-spacing: 0.04em;
+        color: #fff8ee; margin-bottom: 6px;
+      }
+      .wedding-date {
+        font-size: 14px; letter-spacing: 0.34em; color: #d6c3a9;
+        margin-bottom: 24px;
+      }
+      .mode-label {
+        font-size: 12px; text-transform: uppercase; letter-spacing: 0.14em;
+        color: #bfb5a8; margin-bottom: 10px;
+      }
+      .mode-pills {
+        display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+        margin-bottom: 18px;
+      }
+      .pill {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #eae3da; padding: 8px 14px; border-radius: 999px;
+        font-size: 13px; cursor: pointer; transition: all 0.2s;
+      }
+      .pill:hover { background: rgba(255, 255, 255, 0.15); }
+      .pill.active {
+        background: #e9d7bf; color: #201a14; border-color: #e9d7bf; font-weight: 600;
+      }
+      .toggles {
+        display: flex; gap: 18px; justify-content: center; flex-wrap: wrap;
+        margin-bottom: 24px; font-size: 13px; color: #d8cfc3;
+      }
+      .toggles label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+      .start-btn {
+        background: linear-gradient(135deg, #f3e4cf 0%, #dfc4a0 100%);
+        color: #1f1913; border: none; border-radius: 999px;
+        padding: 15px 34px; font-size: 16px; font-weight: 600;
+        cursor: pointer; transition: transform 0.15s, box-shadow 0.2s;
+        box-shadow: 0 10px 30px rgba(223, 196, 160, 0.28);
+      }
+      .start-btn:hover { transform: translateY(-1px); box-shadow: 0 14px 36px rgba(223, 196, 160, 0.38); }
+      .shortcuts-hint {
+        margin-top: 20px; font-size: 12px; color: #9c9286; line-height: 1.7;
+      }
+      .shortcuts-hint kbd {
+        background: rgba(255,255,255,0.1); border-radius: 4px;
+        padding: 1px 6px; color: #e2d8cb; font-family: inherit;
+      }
+
+      /* Operator HUD (auto-hides completely when mouse is idle) */
+      #hud {
+        position: fixed; left: 24px; right: 24px; bottom: 20px; z-index: 20;
+        display: flex; align-items: center; gap: 12px;
+        padding: 12px 16px; border-radius: 16px;
+        background: rgba(18, 16, 14, 0.84);
+        border: 1px solid rgba(255, 245, 232, 0.14);
+        backdrop-filter: blur(14px);
+        transition: opacity 0.35s ease, transform 0.35s ease;
+      }
+      body.idle #hud { opacity: 0; transform: translateY(14px); pointer-events: none; }
+
+      .btn {
+        background: rgba(255, 255, 255, 0.1); color: #f6f2ec;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 10px; padding: 8px 11px;
+        font-size: 13px; cursor: pointer; white-space: nowrap;
+        transition: background 0.15s;
+      }
+      .btn:hover { background: rgba(255, 255, 255, 0.2); }
+      .btn.active { background: #e9d7bf; color: #1d1712; font-weight: 600; border-color: #e9d7bf; }
+      .btn.mc-on { background: #e88b5a; color: #1d120c; font-weight: 700; border-color: #e88b5a; }
+
+      .track-info { flex: 1; min-width: 180px; overflow: hidden; }
+      .track-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+      .track-title {
+        font-size: 14px; font-weight: 600; color: #fff8ee;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .track-next {
+        font-size: 11px; color: #9e9486; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%;
+      }
+      .track-sub {
+        display: flex; align-items: center; gap: 10px;
+        margin-top: 5px; font-size: 12px; color: #bcb2a4;
+      }
+      .bar-wrap {
+        flex: 1; height: 6px; background: rgba(255,255,255,0.16);
+        border-radius: 99px; overflow: hidden; cursor: pointer;
+      }
+      .bar-fill { height: 100%; width: 0%; background: #e9d7bf; border-radius: 99px; }
+
+      .vol-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cfc6b9; }
+      .vol-wrap input { width: 78px; accent-color: #e9d7bf; cursor: pointer; }
+
+      /* Playlist Drawer */
+      #drawer {
+        position: fixed; top: 20px; right: 24px; bottom: 92px; width: 400px; z-index: 25;
+        background: rgba(18, 16, 14, 0.94);
+        border: 1px solid rgba(255, 245, 232, 0.16);
+        border-radius: 18px; backdrop-filter: blur(16px);
+        display: flex; flex-direction: column; overflow: hidden;
+        transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s;
+      }
+      #drawer.closed { opacity: 0; transform: translateX(20px); visibility: hidden; pointer-events: none; }
+      .drawer-head {
+        padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,0.1);
+        display: flex; flex-direction: column; gap: 10px;
+      }
+      .drawer-top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; }
+      .drawer-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+      .drawer-filters .pill { padding: 5px 10px; font-size: 12px; }
+      .drawer-list { flex: 1; overflow-y: auto; padding: 8px; }
+      .song-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 9px 11px; border-radius: 10px; cursor: pointer; font-size: 13px;
+        color: #ddd5ca; transition: background 0.15s;
+      }
+      .song-row:hover { background: rgba(255,255,255,0.08); }
+      .song-row.playing { background: rgba(233, 215, 191, 0.18); color: #fff6e8; font-weight: 600; }
+      .song-tag { font-size: 11px; color: #9c9286; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <video id="stage" src="media/video.mp4" loop muted playsinline preload="auto"></video>
+
+    <div id="start-screen">
+      <div class="start-card">
+        <div class="couple-title">Hà Trang &amp; Lê Huy</div>
+        <div class="wedding-date">19 . 12 . 2026</div>
+
+        <div class="mode-label">Nhạc chạy độc lập với vòng lặp video (hết bài tự chuyển bài tiếp theo)</div>
+        <div class="mode-pills" id="start-modes"></div>
+
+        <div class="toggles">
+          <label><input type="checkbox" id="opt-shuffle" /> Trộn ngẫu nhiên (Shuffle)</label>
+          <label><input type="checkbox" id="opt-xfade" checked /> Crossfade mượt (2.5s)</label>
+          <label><input type="checkbox" id="opt-loop-switch" /> Đổi bài theo mỗi vòng video (2:25)</label>
+        </div>
+
+        <button class="start-btn" id="btn-start">▶ Bắt đầu trình chiếu (Toàn màn hình)</button>
+
+        <div class="shortcuts-hint">
+          Phím tắt:
+          <kbd>Space</kbd> Dừng/Phát nhạc · <kbd>M</kbd> MC Mode (giảm 15%) ·
+          <kbd>←</kbd>/<kbd>→</kbd> Đổi bài · <kbd>L</kbd> Danh sách · <kbd>F</kbd> Toàn màn hình · <kbd>V</kbd> Dừng/Chạy hình
+        </div>
+      </div>
+    </div>
+
+    <div id="drawer" class="closed">
+      <div class="drawer-head">
+        <div class="drawer-top">
+          <span>Danh sách nhạc nền</span>
+          <button class="btn" id="btn-close-drawer" style="padding:4px 9px">✕</button>
+        </div>
+        <div class="drawer-filters" id="drawer-modes"></div>
+      </div>
+      <div class="drawer-list" id="song-list"></div>
+    </div>
+
+    <div id="hud">
+      <button class="btn" id="btn-prev" title="Bài trước (←)">⏮</button>
+      <button class="btn" id="btn-play" title="Tạm dừng / Phát nhạc (Space)">⏸ Nhạc</button>
+      <button class="btn" id="btn-next" title="Bài tiếp theo (→)">⏭</button>
+      <button class="btn" id="btn-mc" title="Giảm nhạc nhanh 15% khi MC nói (M)">🎤 MC Mode</button>
+
+      <div class="track-info">
+        <div class="track-head">
+          <div class="track-title" id="track-title">Chưa phát nhạc</div>
+          <div class="track-next" id="track-next"></div>
+        </div>
+        <div class="track-sub">
+          <span id="time-cur">0:00</span>
+          <div class="bar-wrap" id="seek-bar"><div class="bar-fill" id="bar-fill"></div></div>
+          <span id="time-dur">0:00</span>
+        </div>
+      </div>
+
+      <div class="vol-wrap">
+        <span>🔊</span>
+        <input type="range" id="vol-slider" min="0" max="100" value="85" />
+      </div>
+      <button class="btn" id="btn-shuffle" title="Trộn bài">🔀</button>
+      <button class="btn" id="btn-list" title="Danh sách nhạc (L)">🎵 Danh sách</button>
+      <button class="btn" id="btn-fs" title="Toàn màn hình (F)">⛶</button>
+    </div>
+
+    <script src="media/playlist.js"></script>
+    <script>
+      const BASE = "media/bgm/";
+      const CATALOG = window.WEDDING_CATALOG || [];
+
+      const stage = document.getElementById("stage");
+      const startScreen = document.getElementById("start-screen");
+      const drawer = document.getElementById("drawer");
+      const songListEl = document.getElementById("song-list");
+      const titleEl = document.getElementById("track-title");
+      const nextEl = document.getElementById("track-next");
+      const curEl = document.getElementById("time-cur");
+      const durEl = document.getElementById("time-dur");
+      const fillEl = document.getElementById("bar-fill");
+      const volSlider = document.getElementById("vol-slider");
+      const btnPlay = document.getElementById("btn-play");
+      const btnMc = document.getElementById("btn-mc");
+      const btnShuffle = document.getElementById("btn-shuffle");
+      const optShuffle = document.getElementById("opt-shuffle");
+      const optXfade = document.getElementById("opt-xfade");
+      const optLoopSwitch = document.getElementById("opt-loop-switch");
+
+      const decks = [new Audio(), new Audio()];
+      const fadeTimers = [null, null];
+      decks.forEach((d) => { d.preload = "auto"; });
+
+      let activeDeck = 0;
+      let mode = "all";
+      let shuffle = false;
+      let xfadeEnabled = true;
+      let switchOnVideoLoop = false;
+      let lastVideoTime = 0;
+      let queue = [];
+      let queuePos = -1;
+      let baseVol = 0.85;
+      let mcDuck = false;
+      let mcFactor = 1;
+      let mcTimer = null;
+      let musicPaused = false;
+      let transitioning = false;
+      let idleTimer = null;
+
+      const fmt = (s) => {
+        if (!isFinite(s) || s < 0) return "0:00";
+        const m = Math.floor(s / 60);
+        const sec = Math.floor(s % 60);
+        return `${m}:${sec < 10 ? "0" : ""}${sec}`;
+      };
+
+      const targetVol = () => Math.max(0, Math.min(1, baseVol * mcFactor));
+
+      function renderModeButtons() {
+        const counts = {
+          all: CATALOG.length,
+          vn: CATALOG.filter((t) => t.cat === "vn").length,
+          en: CATALOG.filter((t) => t.cat === "en").length,
+          instrumental: CATALOG.filter((t) => t.cat === "instrumental").length,
+        };
+        const defs = [
+          { id: "all", label: `Tất cả (${counts.all})` },
+          { id: "vn", label: `Nhạc Việt (${counts.vn})` },
+          { id: "en", label: `Quốc tế (${counts.en})` },
+          { id: "instrumental", label: `Hòa tấu (${counts.instrumental})` },
+        ];
+        const html = defs
+          .map((d) => `<button class="pill ${mode === d.id ? "active" : ""}" data-mode="${d.id}">${d.label}</button>`)
+          .join("");
+        document.getElementById("start-modes").innerHTML = html;
+        document.getElementById("drawer-modes").innerHTML = html;
+      }
+
+      function buildQueue(keepCurrentFile = null) {
+        const filtered = CATALOG.filter((t) => mode === "all" || t.cat === mode);
+        queue = filtered.slice();
+        if (shuffle) {
+          for (let i = queue.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [queue[i], queue[j]] = [queue[j], queue[i]];
+          }
+        }
+        if (keepCurrentFile) {
+          const idx = queue.findIndex((t) => t.file === keepCurrentFile);
+          queuePos = idx >= 0 ? idx : 0;
+        } else {
+          queuePos = 0;
+        }
+        renderList();
+      }
+
+      function renderList() {
+        const cur = queue[queuePos];
+        const nextTrack = queue.length > 1 ? queue[(queuePos + 1) % queue.length] : null;
+        nextEl.textContent = nextTrack ? `Tiếp theo: ${nextTrack.title}` : "";
+        songListEl.innerHTML = queue
+          .map((t, i) => `
+            <div class="song-row ${cur && cur.file === t.file ? "playing" : ""}" data-idx="${i}">
+              <span>${i + 1}. ${t.title}</span>
+              <span class="song-tag">${t.tag}</span>
+            </div>`)
+          .join("");
+      }
+
+      // Interval-based fade (works reliably even when browser tab loses focus)
+      function fadeDeck(deckIdx, from, to, ms, onDone) {
+        if (fadeTimers[deckIdx]) clearInterval(fadeTimers[deckIdx]);
+        const deck = decks[deckIdx];
+        const t0 = Date.now();
+        deck.volume = Math.max(0, Math.min(1, from));
+        fadeTimers[deckIdx] = setInterval(() => {
+          const p = Math.min(1, (Date.now() - t0) / ms);
+          deck.volume = Math.max(0, Math.min(1, from + (to - from) * p));
+          if (p >= 1) {
+            clearInterval(fadeTimers[deckIdx]);
+            fadeTimers[deckIdx] = null;
+            if (onDone) onDone();
+          }
+        }, 50);
+      }
+
+      function playIndex(idx, useXfade = true) {
+        if (!queue.length) return;
+        queuePos = ((idx % queue.length) + queue.length) % queue.length;
+        const track = queue[queuePos];
+        const prevIdx = activeDeck;
+        const prev = decks[prevIdx];
+        const nextIdx = 1 - activeDeck;
+        const next = decks[nextIdx];
+
+        transitioning = true;
+        next.src = BASE + track.file;
+        next.currentTime = 0;
+        const wantVol = targetVol();
+        const fadeMs = useXfade && xfadeEnabled && !prev.paused ? 2400 : 350;
+
+        next.volume = 0;
+        next.play().then(() => {
+          activeDeck = nextIdx;
+          musicPaused = false;
+          btnPlay.textContent = "⏸ Nhạc";
+          titleEl.textContent = `${queuePos + 1}/${queue.length} · ${track.title}`;
+          renderList();
+
+          fadeDeck(nextIdx, 0, wantVol, fadeMs, () => { transitioning = false; });
+          if (!prev.paused) {
+            fadeDeck(prevIdx, prev.volume, 0, fadeMs, () => { prev.pause(); prev.currentTime = 0; });
+          }
+        }).catch(() => { transitioning = false; });
+      }
+
+      function toggleMcMode() {
+        mcDuck = !mcDuck;
+        btnMc.classList.toggle("mc-on", mcDuck);
+        btnMc.textContent = mcDuck ? "🎤 MC ON (15%)" : "🎤 MC Mode";
+        if (mcTimer) clearInterval(mcTimer);
+        const from = mcFactor;
+        const to = mcDuck ? 0.15 : 1.0;
+        const t0 = Date.now();
+        mcTimer = setInterval(() => {
+          const p = Math.min(1, (Date.now() - t0) / 800);
+          mcFactor = from + (to - from) * p;
+          if (!transitioning) decks[activeDeck].volume = targetVol();
+          if (p >= 1) { clearInterval(mcTimer); mcTimer = null; }
+        }, 40);
+      }
+
+      function toggleMusic() {
+        const cur = decks[activeDeck];
+        if (cur.paused) {
+          cur.volume = targetVol();
+          cur.play();
+          musicPaused = false;
+          btnPlay.textContent = "⏸ Nhạc";
+        } else {
+          cur.pause();
+          musicPaused = true;
+          btnPlay.textContent = "▶ Nhạc";
+        }
+      }
+
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+
+      function syncModeButtons() {
+        document.querySelectorAll("[data-mode]").forEach((el) => {
+          el.classList.toggle("active", el.dataset.mode === mode);
+        });
+        btnShuffle.classList.toggle("active", shuffle);
+      }
+
+      function resetIdle() {
+        document.body.classList.remove("idle");
+        clearTimeout(idleTimer);
+        if (startScreen.classList.contains("hidden") && drawer.classList.contains("closed")) {
+          idleTimer = setTimeout(() => document.body.classList.add("idle"), 2600);
+        }
+      }
+
+      // Optional: switch song whenever the looping video restarts from 0
+      stage.addEventListener("timeupdate", () => {
+        if (switchOnVideoLoop && !musicPaused && !transitioning && lastVideoTime > 10 && stage.currentTime < 1.5) {
+          playIndex(queuePos + 1, true);
+        }
+        lastVideoTime = stage.currentTime;
+      });
+
+      // Monitor playback for progress bar and automatic crossfade into next track
+      setInterval(() => {
+        const cur = decks[activeDeck];
+        if (!cur.src || !isFinite(cur.duration) || cur.duration <= 0) return;
+        curEl.textContent = fmt(cur.currentTime);
+        durEl.textContent = fmt(cur.duration);
+        fillEl.style.width = `${(cur.currentTime / cur.duration) * 100}%`;
+
+        const lead = xfadeEnabled ? 2.6 : 0.25;
+        if (!musicPaused && !transitioning && cur.duration - cur.currentTime <= lead) {
+          playIndex(queuePos + 1, true);
+        }
+      }, 250);
+
+      decks.forEach((d, idx) => {
+        d.addEventListener("ended", () => {
+          if (idx === activeDeck && !transitioning && !musicPaused) {
+            playIndex(queuePos + 1, false);
+          }
+        });
+      });
+
+      document.getElementById("start-modes").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-mode]");
+        if (!b) return;
+        mode = b.dataset.mode;
+        syncModeButtons();
+        buildQueue();
+      });
+
+      document.getElementById("drawer-modes").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-mode]");
+        if (!b) return;
+        mode = b.dataset.mode;
+        syncModeButtons();
+        buildQueue();
+        playIndex(0, true);
+      });
+
+      document.getElementById("btn-start").addEventListener("click", () => {
+        shuffle = optShuffle.checked;
+        xfadeEnabled = optXfade.checked;
+        switchOnVideoLoop = optLoopSwitch.checked;
+        syncModeButtons();
+        buildQueue();
+        startScreen.classList.add("hidden");
+        stage.play().catch(() => {});
+        playIndex(0, false);
+        document.documentElement.requestFullscreen?.().catch(() => {});
+        resetIdle();
+      });
+
+      document.getElementById("btn-prev").addEventListener("click", () => playIndex(queuePos - 1, true));
+      document.getElementById("btn-next").addEventListener("click", () => playIndex(queuePos + 1, true));
+      btnPlay.addEventListener("click", toggleMusic);
+      btnMc.addEventListener("click", toggleMcMode);
+      btnShuffle.addEventListener("click", () => {
+        shuffle = !shuffle;
+        optShuffle.checked = shuffle;
+        syncModeButtons();
+        buildQueue(queue[queuePos]?.file);
+      });
+      document.getElementById("btn-list").addEventListener("click", () => {
+        drawer.classList.toggle("closed");
+        resetIdle();
+      });
+      document.getElementById("btn-close-drawer").addEventListener("click", () => {
+        drawer.classList.add("closed");
+        resetIdle();
+      });
+      document.getElementById("btn-fs").addEventListener("click", toggleFullscreen);
+
+      songListEl.addEventListener("click", (e) => {
+        const row = e.target.closest(".song-row");
+        if (!row) return;
+        playIndex(Number(row.dataset.idx), true);
+      });
+
+      document.getElementById("seek-bar").addEventListener("click", (e) => {
+        const cur = decks[activeDeck];
+        if (!isFinite(cur.duration)) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        cur.currentTime = ((e.clientX - rect.left) / rect.width) * cur.duration;
+      });
+
+      volSlider.addEventListener("input", () => {
+        baseVol = Number(volSlider.value) / 100;
+        if (!transitioning) decks[activeDeck].volume = targetVol();
+      });
+
+      document.addEventListener("mousemove", resetIdle);
+      document.addEventListener("keydown", (e) => {
+        if (!startScreen.classList.contains("hidden")) return;
+        resetIdle();
+        if (e.code === "Space") { e.preventDefault(); toggleMusic(); }
+        else if (e.key === "m" || e.key === "M") toggleMcMode();
+        else if (e.key === "ArrowRight" || e.key === "n" || e.key === "N") playIndex(queuePos + 1, true);
+        else if (e.key === "ArrowLeft" || e.key === "p" || e.key === "P") playIndex(queuePos - 1, true);
+        else if (e.key === "f" || e.key === "F") toggleFullscreen();
+        else if (e.key === "l" || e.key === "L") drawer.classList.toggle("closed");
+        else if (e.key === "v" || e.key === "V") { stage.paused ? stage.play() : stage.pause(); }
+        else if (e.key === "ArrowUp") {
+          volSlider.value = Math.min(100, Number(volSlider.value) + 5);
+          volSlider.dispatchEvent(new Event("input"));
+        } else if (e.key === "ArrowDown") {
+          volSlider.value = Math.max(0, Number(volSlider.value) - 5);
+          volSlider.dispatchEvent(new Event("input"));
+        }
+      });
+
+      renderModeButtons();
+      buildQueue();
+    </script>
+  </body>
+</html>
