@@ -217,10 +217,10 @@
         <div class="mode-label">Nhạc chạy độc lập với vòng lặp video (hết bài tự chuyển bài tiếp theo)</div>
         <div class="mode-pills" id="start-modes"></div>
 
-        <div id="tv-mode-note" class="mode-label" hidden>Chế độ TV: ưu tiên video, không crossfade.</div>
+        <div id="tv-mode-note" class="mode-label" hidden>Chế độ TV: ưu tiên video, chuyển nhạc mượt bằng một trình phát.</div>
         <div class="toggles">
           <label><input type="checkbox" id="opt-shuffle" /> Trộn ngẫu nhiên (Shuffle)</label>
-          <label><input type="checkbox" id="opt-xfade" checked /> Crossfade mượt (2.5s)</label>
+          <label><input type="checkbox" id="opt-xfade" checked /> <span id="xfade-label">Crossfade mượt (2.5s)</span></label>
           <label><input type="checkbox" id="opt-loop-switch" /> Đổi bài theo mỗi vòng video (2:25)</label>
         </div>
 
@@ -308,10 +308,13 @@
       decks.forEach((d) => { d.preload = tvMode || videoOnly ? "none" : "auto"; });
       if (!tvMode && !videoOnly) stage.preload = "auto";
       if (tvMode || videoOnly) {
-        optXfade.checked = false;
-        optXfade.disabled = true;
         document.getElementById("tv-mode-note").hidden = false;
-        if (videoOnly) document.getElementById("tv-mode-note").textContent = "Chế độ kiểm tra: chỉ phát video.";
+        if (tvMode) document.getElementById("xfade-label").textContent = "Chuyển nhạc mượt (Fade out/in 2.5s)";
+        if (videoOnly) {
+          optXfade.checked = false;
+          optXfade.disabled = true;
+          document.getElementById("tv-mode-note").textContent = "Chế độ kiểm tra: chỉ phát video.";
+        }
       }
 
       let activeDeck = 0;
@@ -320,6 +323,9 @@
       let xfadeEnabled = true;
       let switchOnVideoLoop = false;
       let lastVideoTime = 0;
+      let tvLoopSeeking = false;
+      let tvResumeAttempt = false;
+      let tvResumeNeeded = false;
       let queue = [];
       let queuePos = -1;
       let baseVol = 0.85;
@@ -333,6 +339,8 @@
       let videoStarted = false;
       let pendingTvMusic = false;
       let tvPlayAttempt = 0;
+      const TV_FADE_MS = 1250;
+      const TV_LOOP_LEAD = 0.4;
 
       const fmt = (s) => {
         if (!isFinite(s) || s < 0) return "0:00";
@@ -435,44 +443,86 @@
         }, 50);
       }
 
-      function playSingleDeck(idx) {
-        if (!queue.length || videoOnly) return;
-        const attempt = ++tvPlayAttempt;
-        queuePos = ((idx % queue.length) + queue.length) % queue.length;
-        const track = queue[queuePos];
+      // Sequential fade for TV: never create a second audio decoder.
+      function cancelTvFade() {
+        ++tvPlayAttempt;
+        tvResumeNeeded = false;
+        if (fadeTimers[0] !== null) clearInterval(fadeTimers[0]);
+        fadeTimers[0] = null;
+        transitioning = false;
+      }
+
+      function fadeTv(attempt, from, fadeIn, onDone) {
         const audio = decks[0];
-        audio.pause();
+        const t0 = Date.now();
+        fadeTimers[0] = setInterval(() => {
+          if (attempt !== tvPlayAttempt) return;
+          const p = Math.min(1, (Date.now() - t0) / TV_FADE_MS);
+          audio.volume = fadeIn ? targetVol() * p : from * (1 - p);
+          if (p >= 1) {
+            clearInterval(fadeTimers[0]);
+            fadeTimers[0] = null;
+            onDone();
+          }
+        }, 50);
+      }
+
+      function playSingleDeck(idx, fadeOut = false) {
+        if (!queue.length || videoOnly) return;
+        cancelTvFade();
+        const attempt = tvPlayAttempt;
+        const nextPos = ((idx % queue.length) + queue.length) % queue.length;
+        const track = queue[nextPos];
+        const audio = decks[0];
         musicRetry.hidden = true;
         transitioning = true;
-        musicPaused = true;
+
         function failed(err) {
           if (attempt !== tvPlayAttempt) return;
-          transitioning = false;
+          cancelTvFade();
           musicPaused = true;
           btnPlay.textContent = "▶ Nhạc";
           titleEl.textContent = "Không phát được nhạc: " + (err && err.name || "MediaError");
-          musicRetry.hidden = false;
+          if (videoRetry.hidden) musicRetry.hidden = false;
         }
+
         function started() {
           if (attempt !== tvPlayAttempt) return;
-          transitioning = false;
           musicPaused = false;
           btnPlay.textContent = "⏸ Nhạc";
           titleEl.textContent = queuePos + 1 + "/" + queue.length + " · " + track.title;
           renderList();
+          if (xfadeEnabled) {
+            fadeTv(attempt, 0, true, () => { transitioning = false; });
+          } else {
+            transitioning = false;
+          }
         }
-        try {
-          audio.src = BASE + track.file;
-          audio.volume = targetVol();
-          const result = audio.play();
-          if (result && typeof result.then === "function") result.then(started, failed);
-          else started();
-        } catch (err) { failed(err); }
+
+        function switchTrack() {
+          if (attempt !== tvPlayAttempt) return;
+          musicPaused = true;
+          audio.pause();
+          queuePos = nextPos;
+          try {
+            audio.src = BASE + track.file;
+            audio.volume = xfadeEnabled ? 0 : targetVol();
+            const result = audio.play();
+            if (result && typeof result.then === "function") result.then(started, failed);
+            else started();
+          } catch (err) { failed(err); }
+        }
+
+        if (fadeOut && xfadeEnabled && !audio.paused && !audio.ended && audio.volume > 0) {
+          fadeTv(attempt, audio.volume, false, switchTrack);
+        } else {
+          switchTrack();
+        }
       }
 
       function playIndex(idx, useXfade = true) {
         if (!queue.length || videoOnly) return;
-        if (tvMode) { playSingleDeck(idx); return; }
+        if (tvMode) { playSingleDeck(idx, useXfade); return; }
         queuePos = ((idx % queue.length) + queue.length) % queue.length;
         const track = queue[queuePos];
         const prevIdx = activeDeck;
@@ -530,16 +580,25 @@
       function toggleMusic() {
         if (videoOnly) return;
         const cur = decks[activeDeck];
+        if (tvMode && transitioning) {
+          cancelTvFade();
+          musicPaused = true;
+          cur.pause();
+          cur.volume = targetVol();
+          btnPlay.textContent = "▶ Nhạc";
+          return;
+        }
         if (cur.paused) {
-          if (tvMode && (!cur.src || !musicRetry.hidden)) { playSingleDeck(queuePos); return; }
+          if (tvMode && (!cur.src || (!musicRetry.hidden && !tvResumeNeeded))) { playSingleDeck(queuePos); return; }
+          if (tvMode) { tvResumeNeeded = false; musicRetry.hidden = true; }
           cur.volume = targetVol();
           const result = cur.play();
-          if (tvMode && result && typeof result.catch === "function") result.catch(() => { musicPaused = true; btnPlay.textContent = "▶ Nhạc"; musicRetry.hidden = false; });
+          if (tvMode && result && typeof result.catch === "function") result.catch(() => { musicPaused = true; tvResumeNeeded = true; btnPlay.textContent = "▶ Nhạc"; musicRetry.hidden = false; });
           musicPaused = false;
           btnPlay.textContent = "⏸ Nhạc";
         } else {
-          cur.pause();
           musicPaused = true;
+          cur.pause();
           btnPlay.textContent = "▶ Nhạc";
         }
       }
@@ -575,9 +634,10 @@
         bufferingBadge.classList.add("show");
         videoRetry.hidden = false;
         musicRetry.hidden = true;
-        if (tvMode && !decks[0].paused) {
-          decks[0].pause();
+        if (tvMode && (transitioning || !decks[0].paused)) {
+          cancelTvFade();
           musicPaused = true;
+          decks[0].pause();
           pendingTvMusic = true;
         }
       }
@@ -625,23 +685,65 @@
         if (startScreen.classList.contains("hidden")) showVideoError("Lỗi video (MediaError " + (stage.error ? stage.error.code : "?") + ").");
       });
       videoRetry.addEventListener("click", playVideo);
-      musicRetry.addEventListener("click", () => playSingleDeck(Math.max(0, queuePos)));
+      musicRetry.addEventListener("click", () => {
+        if (tvResumeNeeded) toggleMusic();
+        else playSingleDeck(Math.max(0, queuePos));
+      });
       if (tvMode) decks[0].addEventListener("error", () => {
         if (videoOnly || !videoStarted) return;
-        transitioning = false;
+        cancelTvFade();
         musicPaused = true;
         btnPlay.textContent = "▶ Nhạc";
         titleEl.textContent = "Không tải được nhạc nền";
         if (videoRetry.hidden) musicRetry.hidden = false;
       });
 
-      // Optional: switch song whenever the looping video restarts from 0
+      // On TV, seek before the native end-of-stream boundary to avoid
+      // resetting the video decoder while independent music is playing.
+      // Native loop stays enabled as a fallback if a timeupdate is missed.
+      stage.addEventListener("seeked", () => { tvLoopSeeking = false; });
       stage.addEventListener("timeupdate", () => {
-        if (!stage.paused && stage.currentTime !== lastVideoTime && (videoTimer !== null || !videoStarted || !videoRetry.hidden)) videoPlaying();
-        if (switchOnVideoLoop && !musicPaused && !transitioning && lastVideoTime > 10 && stage.currentTime < 1.5) {
+        const now = stage.currentTime;
+        if (!stage.paused && now !== lastVideoTime && (videoTimer !== null || !videoStarted || !videoRetry.hidden)) videoPlaying();
+
+        if (switchOnVideoLoop && !musicPaused && !transitioning && lastVideoTime > 10 && now < 1.5) {
           playIndex(queuePos + 1, true);
         }
-        lastVideoTime = stage.currentTime;
+        lastVideoTime = now;
+
+        if (tvMode && !tvLoopSeeking && !stage.paused && !stage.seeking &&
+            isFinite(stage.duration) && stage.duration > 10 &&
+            now >= stage.duration - TV_LOOP_LEAD && now < stage.duration) {
+          tvLoopSeeking = true;
+          try { stage.currentTime = 0; }
+          catch (err) { tvLoopSeeking = false; }
+        }
+        if (tvLoopSeeking && now < 1.5 && !stage.seeking) tvLoopSeeking = false;
+      });
+
+      // A platform-induced audio pause at a video loop should not restart
+      // the song. Resume the existing source/time unless the user paused it.
+      if (tvMode && !videoOnly) decks[0].addEventListener("pause", () => {
+        const audio = decks[0];
+        if (musicPaused || pendingTvMusic || !videoRetry.hidden ||
+            audio.ended || !audio.paused || tvResumeAttempt || !audio.src) return;
+        const attempt = tvPlayAttempt;
+        const resumedSrc = audio.src;
+        tvResumeAttempt = true;
+        function done() { tvResumeAttempt = false; }
+        function failed() {
+          done();
+          if (attempt !== tvPlayAttempt || musicPaused || audio.src !== resumedSrc || !audio.paused) return;
+          musicPaused = true;
+          tvResumeNeeded = true;
+          btnPlay.textContent = "▶ Nhạc";
+          musicRetry.hidden = false;
+        }
+        try {
+          const result = audio.play();
+          if (result && typeof result.then === "function") result.then(done, failed);
+          else done();
+        } catch (err) { failed(); }
       });
 
       // Monitor playback for progress bar and automatic crossfade into next track
@@ -652,8 +754,8 @@
         durEl.textContent = fmt(cur.duration);
         fillEl.style.width = `${(cur.currentTime / cur.duration) * 100}%`;
 
-        const lead = xfadeEnabled ? 2.6 : 0.25;
-        if (!tvMode && !videoOnly && !musicPaused && !transitioning && cur.duration - cur.currentTime <= lead) {
+        const lead = tvMode ? TV_FADE_MS / 1000 : (xfadeEnabled ? 2.6 : 0.25);
+        if (!videoOnly && (!tvMode || xfadeEnabled) && !cur.paused && !musicPaused && !transitioning && cur.duration - cur.currentTime <= lead) {
           playIndex(queuePos + 1, true);
         }
       }, 250);
@@ -685,7 +787,7 @@
 
       document.getElementById("btn-start").addEventListener("click", () => {
         shuffle = optShuffle.checked;
-        xfadeEnabled = !tvMode && !videoOnly && optXfade.checked;
+        xfadeEnabled = !videoOnly && optXfade.checked;
         switchOnVideoLoop = optLoopSwitch.checked;
         syncModeButtons();
         buildQueue();
