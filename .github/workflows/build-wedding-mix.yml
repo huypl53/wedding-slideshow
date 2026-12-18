@@ -1,0 +1,35 @@
+name: Build wedding continuous mix
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/continuous-wedding-mix]
+    paths:
+      - 'scripts/build_wedding_mix.py'
+      - '.github/workflows/build-wedding-mix.yml'
+permissions:
+  contents: write
+concurrency:
+  group: wedding-continuous-mix
+  cancel-in-progress: false
+jobs:
+  mix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - name: Generate and validate mix
+        run: python3 scripts/build_wedding_mix.py
+      - name: Commit generated audio and chapter manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add media/mix/manifest.js media/mix/wedding-continuous-v1.mp3
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "build: render wedding continuous mix and chapter manifest"
+          git push origin HEAD
