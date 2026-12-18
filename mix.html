@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wedding Continuous Mix — Hà Trang &amp; Lê Huy</title>
+<style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 100%; height: 100%; overflow: hidden;
+        background: #000; color: #f6f2ec;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body.idle { cursor: none; }
+
+      #stage {
+        position: fixed; inset: 0;
+        width: 100vw; height: 100vh;
+        object-fit: contain;
+        background: #000;
+      }
+
+      /* Buffering indicator */
+      #buffering-badge {
+        position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+        z-index: 22;
+        padding: 7px 14px; border-radius: 999px;
+        background: rgba(18, 16, 14, 0.82);
+        border: 1px solid rgba(255, 245, 232, 0.16);
+        backdrop-filter: blur(10px);
+        font-size: 12px; color: #e9d7bf;
+        opacity: 0; visibility: hidden; pointer-events: none;
+        transition: opacity 0.25s ease, visibility 0.25s ease;
+      }
+      #buffering-badge.show { opacity: 1; visibility: visible; }
+
+      /* Welcome Start Screen */
+      #start-screen {
+        position: fixed; inset: 0; z-index: 30;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: radial-gradient(circle at center, rgba(28, 24, 20, 0.84) 0%, rgba(10, 9, 8, 0.96) 100%);
+        backdrop-filter: blur(12px);
+        transition: opacity 0.5s ease, visibility 0.5s ease;
+        padding: 20px;
+      }
+      #start-screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+      .start-card {
+        max-width: 660px; width: 100%;
+        background: rgba(255, 252, 247, 0.06);
+        border: 1px solid rgba(255, 245, 232, 0.16);
+        border-radius: 24px;
+        padding: 34px 32px;
+        text-align: center;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+      }
+      .couple-title {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 38px; font-weight: 400; letter-spacing: 0.04em;
+        color: #fff8ee; margin-bottom: 6px;
+      }
+      .wedding-date {
+        font-size: 14px; letter-spacing: 0.34em; color: #d6c3a9;
+        margin-bottom: 24px;
+      }
+      .mode-label {
+        font-size: 12px; text-transform: uppercase; letter-spacing: 0.14em;
+        color: #bfb5a8; margin-bottom: 10px; line-height: 1.5;
+      }
+      .mode-pills {
+        display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+        margin-bottom: 18px;
+      }
+      .pill {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #eae3da; padding: 8px 14px; border-radius: 999px;
+        font-size: 13px; cursor: pointer; transition: all 0.2s;
+      }
+      .pill:hover { background: rgba(255, 255, 255, 0.15); }
+      .pill.active {
+        background: #e9d7bf; color: #201a14; border-color: #e9d7bf; font-weight: 600;
+      }
+      .toggles {
+        display: flex; gap: 14px 18px; justify-content: center; flex-wrap: wrap;
+        margin-bottom: 24px; font-size: 13px; color: #d8cfc3;
+      }
+      .toggles label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+      .start-btn {
+        background: linear-gradient(135deg, #f3e4cf 0%, #dfc4a0 100%);
+        color: #1f1913; border: none; border-radius: 999px;
+        padding: 15px 34px; font-size: 16px; font-weight: 600;
+        cursor: pointer; transition: transform 0.15s, box-shadow 0.2s;
+        box-shadow: 0 10px 30px rgba(223, 196, 160, 0.28);
+      }
+      .start-btn:hover { transform: translateY(-1px); box-shadow: 0 14px 36px rgba(223, 196, 160, 0.38); }
+      .shortcuts-hint {
+        margin-top: 20px; font-size: 12px; color: #9c9286; line-height: 1.7;
+      }
+      .shortcuts-hint kbd {
+        background: rgba(255,255,255,0.1); border-radius: 4px;
+        padding: 1px 6px; color: #e2d8cb; font-family: inherit;
+      }
+
+      /* Operator HUD (auto-hides completely when idle) */
+      #hud {
+        position: fixed; left: 24px; right: 24px; bottom: 20px; z-index: 20;
+        display: flex; align-items: center; gap: 10px;
+        padding: 12px 16px; border-radius: 16px;
+        background: rgba(18, 16, 14, 0.84);
+        border: 1px solid rgba(255, 245, 232, 0.14);
+        backdrop-filter: blur(14px);
+        transition: opacity 0.35s ease, transform 0.35s ease;
+      }
+      body.idle #hud { opacity: 0; transform: translateY(14px); pointer-events: none; }
+
+      .btn {
+        background: rgba(255, 255, 255, 0.1); color: #f6f2ec;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 10px; padding: 8px 11px;
+        font-size: 13px; cursor: pointer; white-space: nowrap;
+        transition: background 0.15s;
+      }
+      .btn:hover { background: rgba(255, 255, 255, 0.2); }
+      .btn.active { background: #e9d7bf; color: #1d1712; font-weight: 600; border-color: #e9d7bf; }
+      .btn.mc-on { background: #e88b5a; color: #1d120c; font-weight: 700; border-color: #e88b5a; }
+
+      .track-info { flex: 1; min-width: 180px; overflow: hidden; }
+      .track-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+      .track-title {
+        font-size: 14px; font-weight: 600; color: #fff8ee;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .track-next {
+        font-size: 11px; color: #9e9486; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%;
+      }
+      .track-sub {
+        display: flex; align-items: center; gap: 10px;
+        margin-top: 5px; font-size: 12px; color: #bcb2a4;
+      }
+      .bar-wrap {
+        flex: 1; height: 6px; background: rgba(255,255,255,0.16);
+        border-radius: 99px; overflow: hidden; cursor: pointer;
+      }
+      .bar-fill { height: 100%; width: 0%; background: #e9d7bf; border-radius: 99px; }
+
+      .vol-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cfc6b9; }
+      .vol-wrap input { width: 78px; accent-color: #e9d7bf; cursor: pointer; }
+
+      /* Playlist Drawer */
+      #drawer {
+        position: fixed; top: 20px; right: 24px; bottom: 92px; width: 400px; z-index: 25;
+        background: rgba(18, 16, 14, 0.94);
+        border: 1px solid rgba(255, 245, 232, 0.16);
+        border-radius: 18px; backdrop-filter: blur(16px);
+        display: flex; flex-direction: column; overflow: hidden;
+        transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s;
+      }
+      #drawer.closed { opacity: 0; transform: translateX(20px); visibility: hidden; pointer-events: none; }
+      .drawer-head {
+        padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,0.1);
+        display: flex; flex-direction: column; gap: 10px;
+      }
+      .drawer-top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; }
+      .drawer-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+      .drawer-filters .pill { padding: 5px 10px; font-size: 12px; }
+      .drawer-list { flex: 1; overflow-y: auto; padding: 8px; }
+      .song-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 9px 11px; border-radius: 10px; cursor: pointer; font-size: 13px;
+        color: #ddd5ca; transition: background 0.15s;
+      }
+      .song-row:hover { background: rgba(255,255,255,0.08); }
+      .song-row.playing { background: rgba(233, 215, 191, 0.18); color: #fff6e8; font-weight: 600; }
+      .song-tag { font-size: 11px; color: #9c9286; white-space: nowrap; }
+
+      /* Mobile & Tablet Responsive */
+      @media (max-width: 768px) {
+        .start-card { padding: 26px 18px; border-radius: 20px; }
+        .couple-title { font-size: 28px; }
+        .wedding-date { font-size: 12px; letter-spacing: 0.28em; margin-bottom: 18px; }
+        .start-btn { width: 100%; padding: 14px 20px; font-size: 15px; }
+        .shortcuts-hint { display: none; }
+
+        #hud {
+          left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+          flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 12px;
+        }
+        .track-info { order: -1; flex: 1 1 100%; min-width: 0; }
+        .track-next { display: none; }
+        .vol-wrap { display: none; }
+        .btn { padding: 8px 10px; font-size: 12px; }
+
+        #drawer {
+          left: 10px; right: 10px; width: auto;
+          top: max(10px, env(safe-area-inset-top));
+          bottom: 112px;
+        }
+      }
+    
+  #mix-status { min-height: 1.5em; color: #e9d7bf; margin-top: 14px; font-size: 13px; }
+  #recovery {position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;align-items:center;gap:8px;}
+  #recovery button {font-size:14px;white-space:normal;max-width:90vw;}
+  .mix-link {color:#e9d7bf;text-decoration:none;display:inline-block;margin-top:14px;font-size:13px;}
+  .mix-progress {margin-top:6px;color:#bcb2a4;font-size:12px;}
+  #stage {inset:auto;top:0;left:0;}
+  #seek-bar {min-width:80px;}
+  button:focus, a:focus, input:focus {outline:2px solid #f3e4cf;outline-offset:3px;}
+  [hidden] {display:none !important;}
+</style>
+</head>
+<body>
+<video id="stage" src="media/video-web.mp4" muted playsinline loop preload="metadata"></video>
+<div id="recovery">
+  <button id="retry-video" class="btn" hidden>↻ Thử phát video lại</button>
+  <button id="retry-audio" class="btn" hidden>▶ Bật lại nhạc nền</button>
+</div>
+<div id="start-screen">
+  <div class="start-card">
+    <div class="couple-title">Hà Trang &amp; Lê Huy</div>
+    <div class="wedding-date">19 . 12 . 2026</div>
+    <div class="mode-label">Wedding Continuous Mix</div>
+    <p class="mode-label" id="mix-summary">Đang tải danh sách nhạc...</p>
+    <button id="btn-start" class="start-btn" disabled>▶ Bắt đầu trình chiếu</button>
+    <div id="mix-status" role="status"></div>
+    <a class="mix-link" href="index.html?v=1.3.0">Quay về playlist từng bài</a>
+  </div>
+</div>
+<div id="hud">
+  <button class="btn" id="btn-prev" title="Bài trước">⏮</button>
+  <button class="btn" id="btn-play">⏸ Nhạc</button>
+  <button class="btn" id="btn-next" title="Bài tiếp theo">⏭</button>
+  <button class="btn" id="btn-mc">🎤 MC</button>
+  <div class="track-info">
+    <div class="track-head"><div class="track-title" id="track-title">Nhạc nền</div><div class="track-next" id="track-next"></div></div>
+    <div class="track-sub"><span id="time-cur">0:00</span><div class="bar-wrap" id="seek-bar"><div class="bar-fill" id="bar-fill"></div></div><span id="time-dur">0:00</span></div>
+    <div class="mix-progress" id="mix-progress">Wedding Continuous Mix</div>
+  </div>
+  <div class="vol-wrap"><span>🔊</span><input type="range" id="vol-slider" min="0" max="100" value="85" aria-label="Âm lượng"></div>
+  <button class="btn" id="btn-list">🎵 Nhạc</button>
+  <button class="btn" id="btn-fs">⛶</button>
+</div>
+<div id="drawer" class="closed">
+  <div class="drawer-head"><div class="drawer-top"><span>Wedding Continuous Mix</span><button id="btn-close-drawer" class="btn">✕</button></div></div>
+  <div class="drawer-list" id="song-list"></div>
+  <a class="mix-link" style="margin:12px 16px" href="index.html?v=1.3.0">Quay về playlist từng bài</a>
+</div>
+<script src="media/mix/manifest.js"></script>
+<script>
+(function(){
+  "use strict";
+  var byId = function(id){return document.getElementById(id);};
+  var mix = window.WEDDING_MIX;
+  var stage = byId("stage");
+  var audio = new Audio();
+  audio.preload = "none";
+  audio.loop = true;
+  var start = byId("btn-start"), screen = byId("start-screen");
+  var retryV = byId("retry-video"), retryA = byId("retry-audio");
+  var drawer = byId("drawer"), btnPlay = byId("btn-play"), vol = byId("vol-slider");
+  var ended = false, started = false, musicStarted = false, userPaused = false;
+  var audioPending = false, videoTimer = null, idleTimer = null, looping = false;
+  var mc = false, volume = 0.85, lastChapter = -1;
+  var tracks = mix && mix.tracks || [];
+  function fmt(s){if(!isFinite(s)||s<0)return "0:00";var m=Math.floor(s/60),n=Math.floor(s%60);return m+":"+(n<10?"0":"")+n;}
+  function applyVolume(){try{audio.volume=volume*(mc?0.15:1);}catch(e){}}
+  function activeChapter(){var t=audio.currentTime||0,i=0;for(var j=0;j<tracks.length;j++){if(t>=tracks[j].start)i=j;else break;}return i;}
+  function showHud(){
+    document.body.classList.remove("idle");
+    clearTimeout(idleTimer);
+    if(started && drawer.classList.contains("closed")) idleTimer=setTimeout(function(){document.body.classList.add("idle");},3500);
+  }
+  function update(){
+    if(!tracks.length)return;
+    var i=activeChapter(), tr=tracks[i], next=tracks[(i+1)%tracks.length];
+    if(lastChapter!==i){
+      byId("track-title").textContent=(i+1)+"/"+tracks.length+" · "+tr.title;
+      byId("track-next").textContent="Tiếp: "+next.title;
+      var rows=byId("song-list").children;
+      for(var j=0;j<rows.length;j++)rows[j].classList.toggle("playing",j===i);
+      lastChapter=i;
+    }
+    var dur=audio.duration||mix.duration, t=audio.currentTime||0;
+    byId("time-cur").textContent=fmt(t);
+    byId("time-dur").textContent=fmt(dur);
+    byId("bar-fill").style.width=Math.min(100,t/dur*100)+"%";
+    byId("mix-progress").textContent="Mix liên tục · "+tracks.length+" bài";
+  }
+  function audioFailed(err){
+    audioPending=false;
+    retryA.textContent="▶ Bật lại nhạc ("+(err && err.name || "MediaError")+")";
+    retryA.hidden=false;
+    btnPlay.textContent="▶ Nhạc";
+  }
+  function playAudio(){
+    if(audioPending || !mix)return;
+    userPaused=false;
+    applyVolume();
+    retryA.hidden=true;
+    audioPending=true;
+    function ok(){audioPending=false;musicStarted=true;btnPlay.textContent="⏸ Nhạc";update();}
+    try{
+      if(!audio.src)audio.src="media/mix/"+mix.file;
+      else if(audio.error)audio.load();
+      var p=audio.play();
+      if(p && typeof p.then==="function")p.then(ok,audioFailed);else ok();
+    }catch(e){audioFailed(e);}
+  }
+  function toggleMusic(){
+    if(audio.paused){playAudio();}
+    else{userPaused=true;audio.pause();btnPlay.textContent="▶ Nhạc";}
+  }
+  function videoFailed(msg){
+    clearTimeout(videoTimer);videoTimer=null;
+    retryV.textContent="↻ "+msg;retryV.hidden=false;
+  }
+  function playVideo(){
+    clearTimeout(videoTimer);retryV.hidden=true;
+    videoTimer=setTimeout(function(){videoFailed("Video chưa phát được — thử lại");},15000);
+    try{
+      stage.muted=true;if(stage.error)stage.load();
+      var p=stage.play();if(p && typeof p.catch==="function")p.catch(function(e){videoFailed("Lỗi video: "+(e.name||""));});
+    }catch(e){videoFailed("Lỗi video: "+(e.name||""));}
+  }
+  function videoPlaying(){
+    clearTimeout(videoTimer);videoTimer=null;retryV.hidden=true;
+    if(started&&!musicStarted&&!audioPending&&!userPaused&&retryA.hidden)playAudio();
+  }
+  stage.addEventListener("playing",videoPlaying);
+  stage.addEventListener("error",function(){if(started)videoFailed("Lỗi video — thử lại");});
+  stage.addEventListener("waiting",function(){
+    if(started&&videoTimer===null)videoTimer=setTimeout(function(){videoFailed("Video tải chậm — thử lại");},15000);
+  });
+  stage.addEventListener("seeked",function(){looping=false;});
+  stage.addEventListener("timeupdate",function(){
+    if(!stage.paused&&stage.readyState>=2&&videoTimer!==null)videoPlaying();
+    if(!looping&&!stage.paused&&!stage.seeking&&isFinite(stage.duration)&&stage.duration>10&&stage.currentTime>=stage.duration-0.4&&stage.currentTime<stage.duration){
+      looping=true;try{stage.currentTime=0;}catch(e){looping=false;}
+    }
+    if(looping&&stage.currentTime<1.5&&!stage.seeking)looping=false;
+  });
+  audio.addEventListener("pause",function(){
+    if(musicStarted&&!userPaused&&!audio.ended&&audio.paused&&!audioPending&&retryA.hidden)playAudio();
+  });
+  audio.addEventListener("error",function(){if(started)audioFailed(audio.error);});
+  audio.addEventListener("timeupdate",update);
+  function seekChapter(i){
+    if(!tracks.length||!musicStarted)return;
+    i=(i+tracks.length)%tracks.length;
+    try{audio.currentTime=tracks[i].start;update();if(audio.paused&&!userPaused)playAudio();}catch(e){}
+  }
+  function setVolume(n){volume=Math.max(0,Math.min(1,n));vol.value=Math.round(volume*100);applyVolume();}
+  byId("btn-prev").addEventListener("click",function(){seekChapter(activeChapter()-1);});
+  byId("btn-next").addEventListener("click",function(){seekChapter(activeChapter()+1);});
+  btnPlay.addEventListener("click",toggleMusic);
+  byId("btn-mc").addEventListener("click",function(){
+    mc=!mc;this.classList.toggle("mc-on",mc);this.textContent=mc?"🎤 MC (15%)":"🎤 MC";applyVolume();
+  });
+  vol.addEventListener("input",function(){setVolume(Number(vol.value)/100);});
+  byId("seek-bar").addEventListener("click",function(e){
+    if(!musicStarted)return;
+    var r=this.getBoundingClientRect();try{audio.currentTime=Math.max(0,Math.min(audio.duration-0.1,(e.clientX-r.left)/r.width*audio.duration));}catch(err){}
+    update();
+  });
+  byId("btn-list").addEventListener("click",function(){drawer.classList.toggle("closed");showHud();});
+  byId("btn-close-drawer").addEventListener("click",function(){drawer.classList.add("closed");showHud();});
+  byId("btn-fs").addEventListener("click",function(){
+    try{var r=document.fullscreenElement?(document.exitFullscreen&&document.exitFullscreen()):(document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen());if(r&&r.catch)r.catch(function(){});}catch(e){}
+  });
+  retryV.addEventListener("click",playVideo);
+  retryA.addEventListener("click",playAudio);
+  document.addEventListener("mousemove",showHud);
+  document.addEventListener("touchstart",showHud);
+  document.addEventListener("focusin",showHud);
+  document.addEventListener("keydown",function(e){
+    showHud();if(!started)return;
+    if(e.key==="m"||e.key==="M")byId("btn-mc").click();
+    if(e.key==="l"||e.key==="L")byId("btn-list").click();
+    if(e.key==="ArrowLeft"&&e.target===document.body)seekChapter(activeChapter()-1);
+    if(e.key==="ArrowRight"&&e.target===document.body)seekChapter(activeChapter()+1);
+  });
+  if(!mix || !tracks.length){
+    byId("mix-summary").textContent="Chưa tải được bản mix.";
+    byId("mix-status").textContent="Vui lòng thử lại hoặc quay về playlist từng bài.";
+    return;
+  }
+  byId("mix-summary").textContent=tracks.length+" bài · "+fmt(mix.duration)+" · Crossfade "+mix.crossfade+"s";
+  tracks.forEach(function(t,i){
+    var row=document.createElement("button"),title=document.createElement("span"),time=document.createElement("span");
+    row.className="song-row btn";row.style.width="100%";
+    title.textContent=(i+1)+". "+t.title;time.textContent=fmt(t.start);time.className="song-tag";
+    row.appendChild(title);row.appendChild(time);row.addEventListener("click",function(){seekChapter(i);drawer.classList.add("closed");showHud();});
+    byId("song-list").appendChild(row);
+  });
+  start.disabled=false;
+  start.addEventListener("click",function(){
+    started=true;screen.classList.add("hidden");playVideo();showHud();
+  });
+  update();
+})();
+</script>
+</body>
+</html>
