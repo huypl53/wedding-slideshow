@@ -204,8 +204,10 @@
     </style>
   </head>
   <body>
-    <video id="stage" src="media/video-web.mp4" loop muted playsinline preload="auto"></video>
-    <div id="buffering-badge">Đang tải video...</div>
+    <video id="stage" src="media/video-web.mp4" loop muted playsinline preload="metadata"></video>
+    <div id="buffering-badge" role="status">Đang tải video...</div>
+    <button id="tv-music-retry" class="btn" hidden style="position:fixed;top:55px;left:50%;transform:translateX(-50%);z-index:23">▶ Bật nhạc nền</button>
+    <button id="video-retry" class="btn" hidden style="position:fixed;top:55px;left:50%;transform:translateX(-50%);z-index:24">↻ Thử phát video lại</button>
 
     <div id="start-screen">
       <div class="start-card">
@@ -215,6 +217,7 @@
         <div class="mode-label">Nhạc chạy độc lập với vòng lặp video (hết bài tự chuyển bài tiếp theo)</div>
         <div class="mode-pills" id="start-modes"></div>
 
+        <div id="tv-mode-note" class="mode-label" hidden>Chế độ TV: ưu tiên video, không crossfade.</div>
         <div class="toggles">
           <label><input type="checkbox" id="opt-shuffle" /> Trộn ngẫu nhiên (Shuffle)</label>
           <label><input type="checkbox" id="opt-xfade" checked /> Crossfade mượt (2.5s)</label>
@@ -292,9 +295,24 @@
       const optXfade = document.getElementById("opt-xfade");
       const optLoopSwitch = document.getElementById("opt-loop-switch");
 
-      const decks = [new Audio(), new Audio()];
+      // Samsung/Tizen uses a single music decoder; ?tv=1 forces this mode.
+      // ?tv=0 keeps the standard player; ?music=0 tests video alone.
+      const query = window.location.search;
+      const tvMode = /(?:^|[?&])tv=1(?:&|$)/.test(query) ||
+        (!/(?:^|[?&])tv=0(?:&|$)/.test(query) && /Tizen|SMART-TV|SmartTV|HbbTV/i.test(navigator.userAgent));
+      const videoOnly = /(?:^|[?&])music=0(?:&|$)/.test(query);
+      const musicRetry = document.getElementById("tv-music-retry");
+      const videoRetry = document.getElementById("video-retry");
+      const decks = tvMode || videoOnly ? [new Audio()] : [new Audio(), new Audio()];
       const fadeTimers = [null, null];
-      decks.forEach((d) => { d.preload = "auto"; });
+      decks.forEach((d) => { d.preload = tvMode || videoOnly ? "none" : "auto"; });
+      if (!tvMode && !videoOnly) stage.preload = "auto";
+      if (tvMode || videoOnly) {
+        optXfade.checked = false;
+        optXfade.disabled = true;
+        document.getElementById("tv-mode-note").hidden = false;
+        if (videoOnly) document.getElementById("tv-mode-note").textContent = "Chế độ kiểm tra: chỉ phát video.";
+      }
 
       let activeDeck = 0;
       let mode = "all";
@@ -311,6 +329,10 @@
       let musicPaused = false;
       let transitioning = false;
       let idleTimer = null;
+      let videoTimer = null;
+      let videoStarted = false;
+      let pendingTvMusic = false;
+      let tvPlayAttempt = 0;
 
       const fmt = (s) => {
         if (!isFinite(s) || s < 0) return "0:00";
@@ -331,7 +353,7 @@
       }
 
       function prefetchNextTrack() {
-        if (queue.length <= 1 || transitioning) return;
+        if (tvMode || videoOnly || queue.length <= 1 || transitioning) return;
         const nextTrack = queue[(queuePos + 1) % queue.length];
         const idleIdx = 1 - activeDeck;
         if (decks[idleIdx].paused) {
@@ -375,6 +397,7 @@
           queuePos = 0;
         }
         renderList();
+        if (tvMode || videoOnly) return;
         if (startScreen.classList.contains("hidden")) {
           prefetchNextTrack();
         } else if (queue.length > 0) {
@@ -412,8 +435,44 @@
         }, 50);
       }
 
+      function playSingleDeck(idx) {
+        if (!queue.length || videoOnly) return;
+        const attempt = ++tvPlayAttempt;
+        queuePos = ((idx % queue.length) + queue.length) % queue.length;
+        const track = queue[queuePos];
+        const audio = decks[0];
+        audio.pause();
+        musicRetry.hidden = true;
+        transitioning = true;
+        musicPaused = true;
+        function failed(err) {
+          if (attempt !== tvPlayAttempt) return;
+          transitioning = false;
+          musicPaused = true;
+          btnPlay.textContent = "▶ Nhạc";
+          titleEl.textContent = "Không phát được nhạc: " + (err && err.name || "MediaError");
+          musicRetry.hidden = false;
+        }
+        function started() {
+          if (attempt !== tvPlayAttempt) return;
+          transitioning = false;
+          musicPaused = false;
+          btnPlay.textContent = "⏸ Nhạc";
+          titleEl.textContent = queuePos + 1 + "/" + queue.length + " · " + track.title;
+          renderList();
+        }
+        try {
+          audio.src = BASE + track.file;
+          audio.volume = targetVol();
+          const result = audio.play();
+          if (result && typeof result.then === "function") result.then(started, failed);
+          else started();
+        } catch (err) { failed(err); }
+      }
+
       function playIndex(idx, useXfade = true) {
-        if (!queue.length) return;
+        if (!queue.length || videoOnly) return;
+        if (tvMode) { playSingleDeck(idx); return; }
         queuePos = ((idx % queue.length) + queue.length) % queue.length;
         const track = queue[queuePos];
         const prevIdx = activeDeck;
@@ -469,10 +528,13 @@
       }
 
       function toggleMusic() {
+        if (videoOnly) return;
         const cur = decks[activeDeck];
         if (cur.paused) {
+          if (tvMode && (!cur.src || !musicRetry.hidden)) { playSingleDeck(queuePos); return; }
           cur.volume = targetVol();
-          cur.play();
+          const result = cur.play();
+          if (tvMode && result && typeof result.catch === "function") result.catch(() => { musicPaused = true; btnPlay.textContent = "▶ Nhạc"; musicRetry.hidden = false; });
           musicPaused = false;
           btnPlay.textContent = "⏸ Nhạc";
         } else {
@@ -483,15 +545,16 @@
       }
 
       function toggleFullscreen() {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen?.().catch(() => {});
-        } else {
-          document.exitFullscreen?.().catch(() => {});
-        }
+        try {
+          const result = document.fullscreenElement
+            ? (document.exitFullscreen && document.exitFullscreen())
+            : (document.documentElement.requestFullscreen && document.documentElement.requestFullscreen());
+          if (result && typeof result.catch === "function") result.catch(() => {});
+        } catch (err) { /* fullscreen is optional */ }
       }
 
       function syncModeButtons() {
-        document.querySelectorAll("[data-mode]").forEach((el) => {
+        Array.prototype.forEach.call(document.querySelectorAll("[data-mode]"), (el) => {
           el.classList.toggle("active", el.dataset.mode === mode);
         });
         btnShuffle.classList.toggle("active", shuffle);
@@ -505,15 +568,76 @@
         }
       }
 
-      // Video buffering indicator (only when started)
+      function showVideoError(message) {
+        clearTimeout(videoTimer);
+        videoTimer = null;
+        bufferingBadge.textContent = message;
+        bufferingBadge.classList.add("show");
+        videoRetry.hidden = false;
+        musicRetry.hidden = true;
+        if (tvMode && !decks[0].paused) {
+          decks[0].pause();
+          musicPaused = true;
+          pendingTvMusic = true;
+        }
+      }
+
+      function showVideoLoading() {
+        bufferingBadge.textContent = "Đang tải video...";
+        bufferingBadge.classList.add("show");
+        videoRetry.hidden = true;
+        if (videoTimer === null) videoTimer = setTimeout(() => {
+          showVideoError("Video chưa phát được (timeout 15s, readyState=" + stage.readyState + ").");
+        }, 15000);
+      }
+
+      function playVideo() {
+        showVideoLoading();
+        stage.muted = true;
+        try {
+          if (stage.error) stage.load();
+          const result = stage.play();
+          if (result && typeof result.catch === "function") result.catch((err) => {
+            showVideoError("Lỗi phát video: " + (err && err.name || "MediaError"));
+          });
+        } catch (err) {
+          showVideoError("Lỗi phát video: " + (err && err.name || "MediaError"));
+        }
+      }
+
+      function videoPlaying() {
+        clearTimeout(videoTimer);
+        videoTimer = null;
+        bufferingBadge.classList.remove("show");
+        videoRetry.hidden = true;
+        videoStarted = true;
+        if (pendingTvMusic) {
+          pendingTvMusic = false;
+          playSingleDeck(Math.max(0, queuePos));
+        }
+      }
+
       stage.addEventListener("waiting", () => {
-        if (startScreen.classList.contains("hidden")) bufferingBadge.classList.add("show");
+        if (startScreen.classList.contains("hidden")) showVideoLoading();
       });
-      stage.addEventListener("playing", () => bufferingBadge.classList.remove("show"));
-      stage.addEventListener("canplay", () => bufferingBadge.classList.remove("show"));
+      stage.addEventListener("playing", videoPlaying);
+      stage.addEventListener("error", () => {
+        if (startScreen.classList.contains("hidden")) showVideoError("Lỗi video (MediaError " + (stage.error ? stage.error.code : "?") + ").");
+      });
+      videoRetry.addEventListener("click", playVideo);
+      musicRetry.addEventListener("click", () => playSingleDeck(Math.max(0, queuePos)));
+      if (tvMode) decks[0].addEventListener("error", () => {
+        if (videoOnly || !videoStarted) return;
+        transitioning = false;
+        musicPaused = true;
+        btnPlay.textContent = "▶ Nhạc";
+        titleEl.textContent = "Không tải được nhạc nền";
+        if (videoRetry.hidden) musicRetry.hidden = false;
+      });
 
       // Optional: switch song whenever the looping video restarts from 0
       stage.addEventListener("timeupdate", () => {
+        if (!stage.paused && stage.currentTime !== lastVideoTime && (videoTimer !== null || !videoStarted || !videoRetry.hidden)) videoPlaying();
         if (switchOnVideoLoop && !musicPaused && !transitioning && lastVideoTime > 10 && stage.currentTime < 1.5) {
           playIndex(queuePos + 1, true);
         }
@@ -529,7 +653,7 @@
         fillEl.style.width = `${(cur.currentTime / cur.duration) * 100}%`;
 
         const lead = xfadeEnabled ? 2.6 : 0.25;
-        if (!musicPaused && !transitioning && cur.duration - cur.currentTime <= lead) {
+        if (!tvMode && !videoOnly && !musicPaused && !transitioning && cur.duration - cur.currentTime <= lead) {
           playIndex(queuePos + 1, true);
         }
       }, 250);
@@ -561,17 +685,16 @@
 
       document.getElementById("btn-start").addEventListener("click", () => {
         shuffle = optShuffle.checked;
-        xfadeEnabled = optXfade.checked;
+        xfadeEnabled = !tvMode && !videoOnly && optXfade.checked;
         switchOnVideoLoop = optLoopSwitch.checked;
         syncModeButtons();
         buildQueue();
         startScreen.classList.add("hidden");
-        if (stage.readyState < 3) bufferingBadge.classList.add("show");
-        stage.play().catch(() => {});
-        playIndex(0, false);
-        if (window.innerWidth > 768) {
-          document.documentElement.requestFullscreen?.().catch(() => {});
-        }
+        pendingTvMusic = tvMode && !videoOnly;
+        if (tvMode || videoOnly) musicPaused = true;
+        playVideo();
+        if (!tvMode && !videoOnly) playIndex(0, false);
+        if (!tvMode && !videoOnly && window.innerWidth > 768 && !document.fullscreenElement) toggleFullscreen();
         resetIdle();
       });
 
@@ -583,7 +706,7 @@
         shuffle = !shuffle;
         optShuffle.checked = shuffle;
         syncModeButtons();
-        buildQueue(queue[queuePos]?.file);
+        buildQueue(queue[queuePos] && queue[queuePos].file);
       });
       document.getElementById("btn-list").addEventListener("click", () => {
         drawer.classList.toggle("closed");
@@ -624,7 +747,7 @@
         else if (e.key === "ArrowLeft" || e.key === "p" || e.key === "P") playIndex(queuePos - 1, true);
         else if (e.key === "f" || e.key === "F") toggleFullscreen();
         else if (e.key === "l" || e.key === "L") drawer.classList.toggle("closed");
-        else if (e.key === "v" || e.key === "V") { stage.paused ? stage.play() : stage.pause(); }
+        else if (e.key === "v" || e.key === "V") { if (stage.paused) playVideo(); else { stage.pause(); clearTimeout(videoTimer); videoTimer = null; bufferingBadge.classList.remove("show"); videoRetry.hidden = true; } }
         else if (e.key === "ArrowUp") {
           volSlider.value = Math.min(100, Number(volSlider.value) + 5);
           volSlider.dispatchEvent(new Event("input"));
